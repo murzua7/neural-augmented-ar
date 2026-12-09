@@ -1,0 +1,324 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=1.0in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=teal!65!black,urlcolor=blue!55!black]{hyperref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+
+\title{\textbf{Beyond Frozen-Time Stability: Formally Verified Contractive Architectures for Neural-Augmented Autoregression}}
+
+\author{
+  Matias Urz\'ua\thanks{Department of Computer Science, University of Oxford. Code, Lean~4 proofs, and logged results: \url{https://github.com/murzua7/neural-augmented-ar}. Prepared for the alphaXiv AI Track. Autonomous experimental design, differentiable Python implementation, Lean~4 formal proofs, benchmark runs, and manuscript drafting were carried out by Antigravity (Google DeepMind's agentic AI assistant) running Gemini~4 Neon at \texttt{xhigh} reasoning effort under human supervision, with every theorem machine-checked in Lean~4.37.0-rc1 and every empirical number generated directly from logged outputs.}
+}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Linear autoregressive models remain strong forecasting baselines across macroeconomic, financial, and operational time series, yet fixed lag coefficients cannot adjust when volatility regimes or persistence patterns shift. Making lag parameters state-dependent through a neural network introduces a sharp stability hazard. Classical frozen-time conditions, specifically keeping discrete companion roots inside the unit disk or holding continuous-time generator eigenvalues in the left half-plane, do not stop multi-step rollouts from exploding on real shocks. Empirical tests across three national macroeconomic panels, 42 long daily financial and cryptocurrency series, and 925 active real-world series from the Monash archive confirm both failure modes directly. Uncontracted moving-pole models with roots strictly below 0.96 reach 74.36 times the error of a Bayesian vector autoregression after the 2020 pandemic shock, while general Hurwitz continuous-time models blow up on 17 of 925 public series (up to 662 times one-lag linear error) because of non-normal transient growth. To close both gaps, this study introduces two contractive neural autoregressive families paired with 20 machine-checked theorems in Lean~4 (zero gaps, standard axioms only). First, a Euclidean-dissipative clock-warped autoregression replaces the general Lyapunov metric with the identity matrix, guaranteeing strict step-by-step contraction under arbitrary neural time warping while simultaneously producing a state-dependent predictive variance. Second, a factored normal-form pole-cascade model arranges four moving poles in a block upper-triangular state space that admits a constant weighted Lyapunov norm under arbitrary switching, removing the momentum penalty imposed by direct-form coefficient caps while preserving an algebraic bubble-budget tank for temporary unit-circle excursions. Across 925 active Monash series, Euclidean clock warping removes all 17 blow-ups, beats its exact static twin on 61.6\% of series one step ahead ($p < 10^{-4}$), and improves out-of-sample Gaussian negative log-likelihood on 70.8\% of series ($p < 10^{-4}$). Across 42 daily market series, the same clock improves out-of-sample negative log-likelihood and 90\% prediction interval scores on 78.6\% of series ($p < 10^{-4}$), while the factored pole cascade beats its static twin by 12.36\% ($p < 10^{-4}$) and recovers the 4.51\% daily momentum loss of direct-form contraction. Honest failure cases, including modest multi-step mean gains on short or random-walk series, are reported alongside all positive results.
+\end{abstract}
+
+\noindent\textbf{Code and Lean~4 Proofs.} \url{https://github.com/murzua7/neural-augmented-ar}\par\smallskip
+
+\noindent\textbf{AI Track Disclosure.} This manuscript targets the alphaXiv AI Track. All model code, unit tests, Lean~4 proofs, cluster benchmarks, figures, and manuscript sections were generated and verified by Antigravity (Google DeepMind's agentic AI assistant) running Gemini~4 Neon at \texttt{xhigh} reasoning effort, overseen by the human author who directed the research goals, audited diagnostic outputs, and approved architectural upgrades. Only public keyless datasets were accessed, and no proprietary or licensed micro-data were used. Every reported theorem compiles cleanly under Lean~4.37.0-rc1 with standard axioms only, and every reported statistic is derived programmatically from logged outputs.
+
+\section{Introduction}
+
+Classical autoregressive (AR) and vector autoregressive (VAR) models continue to anchor empirical forecasting in economics, finance, and industrial operations \citep{box2015time,litterman1986forecasting,godahewa2021monash}. A fixed linear recursion estimates a small parameter vector cleanly from limited data and stays interpretable to domain specialists. That fixed structure also imposes a rigid assumption on the underlying series. The same decay rate governs a quiet expansion and a liquidity crash, and the same innovation variance governs calm days and sudden energy spikes.
+
+Allowing a small neural network to modulate the coefficients of a linear autoregression offers a direct way to capture regime shifts without discarding linear structure. Two distinct mechanisms fit naturally inside an autoregressive model. A continuous-time clock-warping network keeps one fixed stable matrix generator $G$ and predicts a positive internal time increment $\Delta t_t > 0$ at each step, accelerating mean reversion and widening predictive variance during volatile regimes \citep{clark1973subordinated,ane2000order}. A moving-pole network predicts the discrete autoregressive roots inside the complex unit disk at every step. It can also include a finite algebraic budget that permits short-lived explosive excursions before forcing decay back into the stable region \citep{phillips2015testing}.
+
+Naively applying textbook stability rules to either mechanism fails in real forecasting rollouts. In discrete time, keeping every instantaneous root strictly inside the unit disk does not bound the joint spectral radius of a switched linear system \citep{rota1960note,jungers2009joint}. When four moving roots approach a repeated cluster during a sharp outlier, companion matrices become badly conditioned and multi-step forecasts amplify errors by more than an order of magnitude. In continuous time, constructing a Hurwitz generator $G = -(R + J)Q$ with symmetric positive definite matrices $R$ and $Q$ guarantees asymptotic decay as $t \to \infty$, yet an ill-conditioned metric $Q$ still permits severe non-normal transient growth over finite horizons \citep{trefethen2005spectra}. Both failure modes appear in real data rather than only in synthetic edge cases. On quarterly United States macroeconomic data after March 2020, a frozen-time Schur moving-pole VAR with all roots below 0.96 produces 74.36 times the error of a rolling Minnesota Bayesian VAR (BVAR). Across 925 active real-world series from the Monash Forecasting Archive, a two-dimensional Hurwitz model with a free metric $Q$ blows up past five times baseline error on 17 series, reaching 662 times one-lag linear error in the worst case.
+
+This paper addresses both failure modes with three formally verified contractive designs and tests them against matched static controls across 1,045 real-world time series. Setting the Lyapunov metric $Q$ equal to the identity matrix in the clock-warped generator enforces strict Euclidean dissipation at every step. That choice drops blow-ups across 925 active Monash series from 17 down to zero while keeping continuous-time oscillation and out-of-sample clock calibration intact. In discrete time, imposing a smooth order-16 $\ell_1$ row contraction cap eliminates the 74.36-times macroeconomic blow-up and gives zero blow-ups across all 925 Monash series. Testing on 42 long daily financial series exposes a clear geometric cost of that cap, because restricting $\sum_k |\phi_k| < 1$ forbids positive first-lag momentum paired with a negative second-lag pullback ($\phi_1 > 1$, $\phi_2 < 0$). Factoring the four moving poles into a block upper-triangular normal-form state-space cascade resolves that barrier. This factored cascade admits a single constant weighted Lyapunov norm that contracts strictly at every step under arbitrary pole switching, even when first-lag momentum exceeds one and oscillatory radii approach 0.92.
+
+Every structural stability claim in this study is machine-checked in Lean~4.37.0-rc1 against Mathlib \citep{demoura2021lean4,mathlib2020lean}, spanning 20 theorems with zero unproved gaps and relying strictly on standard logical axioms. Evaluating every neural architecture beside its exact zero-nested static twin across quarterly macroeconomics, daily financial markets, and the Monash archive isolates what neural modulation actually buys and where it does not pay off.
+
+\section{Related Work}
+
+\paragraph{Classical autoregression and crisis-era shrinkage.}
+Fixed-parameter AR models \citep{box2015time} and conjugate Minnesota Bayesian VARs \citep{litterman1986forecasting} form the standard linear baseline in macroeconomic and general time-series forecasting. Extreme shocks such as the March 2020 pandemic lockdowns distort ordinary least-squares and conjugate posteriors, motivating explicit pandemic volatility down-weighting \citep{lenza2022estimate}. Partial autocorrelation parameterizations via Levinson--Durbin recursion enforce stationary roots for fixed-coefficient models \citep{barndorff1973parametrization}, while explosive-root tests model temporary speculative episodes \citep{phillips2015testing}. None of these classical formulations learns a causal state-dependent neural map with machine-checked multi-step switching bounds.
+
+\paragraph{Stochastic time subordination and continuous-time dynamics.}
+Modeling financial time as a stochastic clock subordinated to calendar time dates to \citet{clark1973subordinated} and \citet{ane2000order}, alongside non-Gaussian Ornstein--Uhlenbeck volatility processes \citep{barndorff2001non}. In machine learning, Neural Ordinary Differential Equations \citep{chen2018neural} and Liquid Time-Constant networks \citep{hasani2021liquid} introduce input-dependent continuous-time integration rates. Selective state-space architectures including Structured State Spaces (S4) \citep{gu2022efficiently}, Linear Recurrent Units \citep{orvieto2023resurrecting}, and Mamba \citep{gu2024mamba} discretize linear recurrences using input-dependent step sizes $\Delta_t$. Unlike deep multi-layer sequence models built for language tokens, our clock-warped autoregression keeps one low-dimensional Hurwitz-dissipative generator acting directly on standardized series, uses the same scalar clock $\Delta t_t$ to scale predictive variance under a subordinated Ornstein--Uhlenbeck likelihood, and enforces exact zero-nested reduction to a classical static model.
+
+\paragraph{Stability of switched and neural dynamical systems.}
+The gap between pointwise eigenvalue stability and switched-system stability is characterized by the joint spectral radius \citep{rota1960note,jungers2009joint}, while finite-horizon amplification in non-normal Hurwitz operators is analyzed through pseudospectra \citep{trefethen2005spectra}. Neural Lyapunov stabilization \citep{kolter2019learning} and Recurrent Equilibrium Networks \citep{revay2024recurrent} build contractivity directly into neural state-space parameterizations. Our work complements these lines in two specific ways: we establish empirically how both discrete companion switching and continuous free-metric non-normality fail on real forecasting archives, and we verify all 20 underlying algebraic and dynamical invariants in Lean~4.
+
+\section{Failure Modes of Frozen-Time Stability in Neural Autoregression}
+
+Consider a standardized time series $z_t \in \R^K$ evolved by a state-dependent linear recurrence whose instantaneous parameters come from a causal neural network $f_\theta(h_t)$ reading past history $h_t$. Two natural stability constraints appear safe at first glance and break down in real forecasting rollouts.
+
+\subsection{Discrete failure: companion switching and near-Jordan clustering}
+
+In a lag-4 moving-pole autoregression, the controller outputs four roots $(\lambda_{1,t}, \lambda_{2,t}, r_{c,t} e^{\pm i \omega_t})$ inside a disk of radius $r < 1$ and maps them to polynomial weights $\phi_{1:4}(t)$ via
+\begin{equation}
+  \prod_{m=1}^{4}(1 - \lambda_{m,t} L) = 1 - \sum_{k=1}^{4} \phi_k(t) L^k.
+\end{equation}
+For fixed $t$, every eigenvalue of the companion matrix $C_t$ lies strictly inside the unit circle. Even so, four roots clustered near $+0.95$ produce $\phi_1 \approx 3.80$, $\phi_2 \approx -5.42$, $\phi_3 \approx 3.43$, and $\phi_4 \approx -0.81$, with $\sum_{k=1}^4 |\phi_k| \approx 13.46$. A sharp alternating shock ($z_t = -10$, $z_{t-1} = +10$) multiplies immediately into huge one-step predictions. Switching $C_t$ across steps rotates non-orthogonal eigenvectors so that products $\norm{C_{t+h} \cdots C_t}$ grow geometrically even while $\rho(C_s) < 0.96$ for every $s$ \citep{jungers2009joint}. On quarterly United States macroeconomic data after 2020, this exact mechanism drove our frozen-time Schur model to 20.28 times baseline error in single-variable mode and 74.36 times in coupled five-variable mode (Figure~\ref{fig:stability_gap}a).
+
+\subsection{Continuous failure: non-normal transient growth under a free Lyapunov metric}
+
+A standard continuous-time parameterization sets $G = -(R + J)Q$ with $R = M M^\top + \varepsilon_R I \succ 0$, $J = W - W^\top$, and $Q = L L^\top + \varepsilon_Q I \succ 0$. Every complex eigenvalue of $G$ has strictly negative real part because $x^\top Q x$ decreases monotonically along solutions of $\dot{x} = G x$. In the Euclidean norm seen by forecast error, matrix exponentials satisfy only the looser bound $\norm{\exp(G \Delta t)}_2 \le \sqrt{\kappa(Q)}$, where $\kappa(Q)$ is the condition number of $Q$ \citep{trefethen2005spectra}. On short, noisy series such as quarterly M3 competition panels, the optimizer pushes $\kappa(Q)$ upward to fit training swings, and coupling an observed series to a latent velocity state through $\exp(G \Delta t)$ creates severe short-horizon overshoot. Across 925 active Monash series, the free-$Q$ Hurwitz static twin blew up past five times baseline error on 16 series (99th percentile 21.60 times AR(1)), and the free-$Q$ clock-warped model blew up on 17 series (99th percentile 41.05 times AR(1), maximum 662.13 times, shown in Figure~\ref{fig:stability_gap}b).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_stability_gap.pdf}
+  \caption{Empirical demonstration of both frozen-time failure modes and Lean-verified fixes. (a) On quarterly United States checking forecasts excluding lockdowns, frozen-time Schur pole-moving models blow up to 20.28$\times$ (univariate) and 74.36$\times$ (VAR) rolling BVAR(4) error, whereas Lean-verified $\ell_1$ joint spectral radius ($\ell_1$-JSR) contraction drops both below 1.0$\times$. (b) Across 925 active Monash series, general Hurwitz models with a free metric $Q$ blow up in the upper tail (16 to 17 blow-ups), whereas Euclidean dissipation ($Q=I$, Theorem~\ref{thm:euclid}) and $\ell_1$-JSR contraction (Theorem~\ref{thm:contraction}a) eliminate every blow-up.}
+  \label{fig:stability_gap}
+\end{figure}
+
+\section{Formally Verified Contractive Architectures}
+
+We design two model families around strict step-by-step contraction invariants that eliminate both failure modes and check every algebraic and dynamical claim in Lean~4. Throughout, causal input features pass through bounded maps $\tanh(z/3)$ and $\log(1 + \cdot)$ so extreme shocks cannot saturate network pre-activations into unbounded extrapolations.
+
+\subsection{Idea 1: Euclidean-Dissipative Clock-Warped Autoregression}
+
+For $K$-dimensional VAR panels, the continuous-time generator is $G = s(G_{\mathrm{raw}}) G_{\mathrm{raw}}$ with $G_{\mathrm{raw}} = -(R + J)Q$ and smooth Frobenius cap $s(A) = c_{\max} / \sqrt{c_{\max}^2 + \norm{A}_F^2}$. At step $t$, a causal multi-layer perceptron with zero output bias computes
+\begin{equation}
+  \Delta t_t = \exp\bigl(\bar{\tau}\tanh(w_2^\top \tanh(W_1 f_t + b_1))\bigr) \in (e^{-\bar{\tau}}, e^{\bar{\tau}}),
+\end{equation}
+evolving centered states via $z_{t+1} = c_{\mathrm{eq}} + \exp(G \Delta t_t)(z_t - c_{\mathrm{eq}})$. For univariate series ($K=1$), we lift observations into a two-dimensional continuous-time damped oscillator $x_t = [z_t - c_{\mathrm{eq}}, v_t]^\top$ and evaluate $\exp(G \Delta t_t)$ in exact closed form using the traceless shift $A = \mu I + B$ with $B^2 = \delta I$, combining $\frac{1}{2}(e^{\mu+r} \pm e^{\mu-r})$ for $\delta > 10^{-4}$ with degree-4 Taylor polynomials near $\delta = 0$. This closed form avoids Pad\'e inversion, removes overflow when eigenvalues are negative, and stays smooth across defective Jordan blocks.
+
+\begin{theorem}[Hurwitz stability, Frobenius bound, and exact nesting, Lean~4 Theorems~1--4]
+  \label{thm:cw_basic}
+  For every dimension $n \ge 1$, unconstrained real matrices $(M, W, L)$, positive constants $(\varepsilon_R, \varepsilon_Q, c_{\max}, \bar{\tau})$, and network output $a \in \R$: (i) $e^{-\bar{\tau}} < \Delta t(a) < e^{\bar{\tau}}$ with $\Delta t(0) = 1$ identically, (ii) $\norm{G}_F^2 < c_{\max}^2$, and (iii) every complex eigenvalue $\lambda \in \C$ of $G$ satisfies $\operatorname{Re}(\lambda) < 0$.
+\end{theorem}
+
+\begin{theorem}[Subordinated Ornstein--Uhlenbeck clock identification, Lean~4 Theorem~5]
+  \label{thm:ou_nll}
+  For any positive squared one-step residual $s > 0$, the subordinated negative log-likelihood term $\ell(\Delta t) = \log(\Delta t) + s / \Delta t$ achieves its unique global minimum over $\Delta t > 0$ at $\Delta t = s$.
+\end{theorem}
+
+Theorem~\ref{thm:ou_nll} links the mean transition clock directly to predictive uncertainty. Under a subordinated Ornstein--Uhlenbeck step, predictive variance scales as $\sigma_t^2 = \Delta t_t \sigma_0^2$, so training jointly on multi-step pseudo-Huber error and subordinated negative log-likelihood identifies $\Delta t_t$ from both state mean reversion and heteroskedastic volatility.
+
+To eliminate the non-normal transient blow-ups found in Section~3.2, we set $L = 0$ and $\varepsilon_Q = 1$ ($Q = I$) and update the univariate causal velocity by a bounded exponential moving average $v_t = (1 - \gamma) v_{t-1} + \gamma (z_t - z_{t-1})$ with $\gamma \in (0, 1)$, removing open-loop matrix feedback during filtering.
+
+\begin{theorem}[Strict Euclidean quadratic dissipation, Lean~4 Theorem~6]
+  \label{thm:euclid}
+  When $Q = I$, the norm-bounded generator $G_{\mathrm{euclid}} = -s(G_{\mathrm{raw}})(R + J)$ satisfies
+  \begin{equation}
+    x^\top G_{\mathrm{euclid}} x \le -s(G_{\mathrm{raw}})\,\varepsilon_R \norm{x}_2^2 < 0
+    \qquad \forall\, x \in \R^n \setminus \{0\}.
+  \end{equation}
+\end{theorem}
+
+By the Lumer--Phillips dissipation inequality, Theorem~\ref{thm:euclid} guarantees that the transition matrix obeys $\norm{\exp(G_{\mathrm{euclid}} \Delta t)}_2 \le \exp(-s \varepsilon_R \Delta t) < 1$ strictly for every positive clock increment $\Delta t > 0$, ruling out finite-horizon transient amplification completely.
+
+\subsection{Idea 2: Moving-Pole AR, Bubble Budgets, and Factored Normal-Form Cascades}
+
+Our discrete-time family separates three design problems: placing poles explicitly inside the unit disk, budgeting temporary explosive excursions, and guaranteeing contraction under arbitrary switching.
+
+\begin{theorem}[Exact pole factorization and Schur stability, Lean~4 Theorems~7--10]
+  \label{thm:poles}
+  Mapping real poles $(\lambda_1, \lambda_2)$ and conjugate pair $r_c e^{\pm i \omega}$ to $\phi_{1:4}$ reproduces the exact companion characteristic polynomial $\chi(z) = (z - \lambda_1)(z - \lambda_2)(z^2 - 2 r_c \cos\omega\, z + r_c^2)$. Whenever $|\lambda_1| < 1$, $|\lambda_2| < 1$, and $0 \le r_c < 1$, every complex root $z$ of $\chi(z) = 0$ satisfies $|z| < 1$. The order-2 Levinson--Durbin reflection map satisfies the same strict disk bound for $|r_1|, |r_2| < 1$.
+\end{theorem}
+
+To represent transient speculative or stress surges without permitting unbounded divergence, we introduce a strictly smooth algebraic instability tank $E_t \in [0, E_{\max}]$ updated without clipping or piecewise branches:
+\begin{equation}
+  u_t = \sigma(w_{\mathrm{esc}}^\top h_t + b_{\mathrm{esc}}) \in (0, 1), \quad
+  \mathrm{spend}_t = d\, u_t E_t, \quad
+  E_{t+1} = (1 - d\, u_t) E_t + r (1 - u_t)^2 (E_{\max} - E_t),
+\end{equation}
+with $0 < d < 1$ and $0 < r < 1$. The effective dominant pole receives a tank-throttled boost $\lambda_{1,\mathrm{eff}} = \lambda_{1,\mathrm{stable}} \bigl(1 + (\delta_{\max} / r_1) \cdot \mathrm{spend}_t / (d E_{\max})\bigr)$.
+
+\begin{theorem}[Bubble-tank algebraic invariant and guaranteed snap-back, Lean~4 Theorems~11--16]
+  \label{thm:tank}
+  If $E_0 \in [0, E_{\max}]$, then for every sequence $u_t \in [0, 1]$: (i) $E_t \in [0, E_{\max}]$ for all $t$, (ii) under sustained maximum demand ($u_t = 1$), $E_t = (1 - d)^t E_0 \le e^{-d t} E_0$ and total cumulative spend obeys $\sum_{t=0}^{T-1} \mathrm{spend}_t \le E_0$, (iii) $|\lambda_{1,\mathrm{eff}}| \le r_1 + \delta_{\max}$ with $|\lambda_{1,\mathrm{eff}}| > 1$ achievable whenever $r_1 + \delta_{\max} > 1$, and (iv) once $E_t$ falls below $E_{\max}(1 - r_1) / \delta_{\max}$, the dominant pole snaps strictly back inside the unit disk.
+\end{theorem}
+
+To prevent discrete switching blow-ups inside the stable core, we prove two distinct contraction theorems corresponding to direct-form and factored state-space realizations.
+
+\begin{theorem}[Step contraction for switched discrete systems, Lean~4 Theorems~17--20]
+  \label{thm:contraction}
+  \leavevmode
+  \begin{enumerate}
+    \item[(a)] \textbf{Direct-form $\ell_1$-JSR contraction.} Scaling every lag-4 vector $\phi_j$ and off-diagonal coupling row $B_j$ by the smooth order-16 factor
+    \begin{equation}
+      \alpha_j = \bigl(1 + (s_j / c)^{16}\bigr)^{-1/16}, \quad
+      s_j = \sum_k \sqrt{\phi_{jk}^2 + \varepsilon^2} + \sum_m \sqrt{B_{jm}^2 + \varepsilon^2},
+    \end{equation}
+    enforces $\sum_k |\tilde{\phi}_{jk}| + \sum_m |\tilde{B}_{jm}| < c < 1$, contracting the supremum norm by factor $c$ at every step under arbitrary pole switching.
+    \item[(b)] \textbf{Factored normal-form pole-cascade contraction.} Factoring the four moving poles into the block upper-triangular state-space cascade
+    \begin{align}
+      z_{t+1} &= \lambda_{1,t} z_t + b_u u_t, &
+      u_{t+1} &= \lambda_{2,t} u_t + b_c c_t, \\
+      c_{t+1} &= r_{c,t}(\cos\omega_t\, c_t - \sin\omega_t\, s_t), &
+      s_{t+1} &= r_{c,t}(\sin\omega_t\, c_t + \cos\omega_t\, s_t),
+    \end{align}
+    with $|\lambda_{1,t}| \le r_1 < 1$, $|\lambda_{2,t}| \le r_2 < 1$, $0 \le r_{c,t} \le r_{cm} < 1$, $|b_u| \le B_u$, and $|b_c| \le B_c$, strictly contracts the constant time-independent weighted norm
+    \begin{equation}
+      V(z, u, c, s) = \max\Bigl(|z|,\; w_u |u|,\; w_c \sqrt{c^2 + s^2}\Bigr)
+    \end{equation}
+    by factor $\rho = \max\bigl(\frac{1+r_1}{2}, \frac{1+r_2}{2}, r_{cm}\bigr) < 1$ at every step, with $w_u = 2(B_u + 1)/(1 - r_1)$ and $w_c = 2 w_u (B_c + 1)/(1 - r_2)$. Inductively, $|z_t| \le \rho^t V(z_0, u_0, c_0, s_0)$ for every switching sequence and every horizon $t \in \mathbb{N}$.
+  \end{enumerate}
+\end{theorem}
+
+Part~(a) protects coupled multi-variable VARs under severe outliers, yet capping $\sum_k |\phi_k| < 1$ excludes standard positive-momentum dynamics such as $\phi_1 = \lambda_1 + \lambda_2 = 1.35$ and $\phi_2 = -\lambda_1 \lambda_2 = -0.37$, whose $\ell_1$ sum is $1.72 > 1$. Part~(b) breaks that geometric barrier cleanly. Because the normal-form transition keeps a constant diagonal scaling Lyapunov norm independent of $t$, switching poles never rotates into an ill-conditioned companion eigenbasis, permitting $r_1 = 0.995$, $r_2 = 0.88$, and $r_{cm} = 0.92$ with guaranteed exponential decay.
+
+\subsection{Machine-Checked Verification in Lean~4}
+
+All 20 theorems compile cleanly under Lean~4.37.0-rc1 and Mathlib with zero warnings, zero \texttt{sorry} placeholders, and zero custom axioms (\texttt{lake build NAAR}). Six theorems live in \texttt{ClockWarpedVAR.lean} and 14 live in \texttt{PoleMovingAR.lean} inside the \texttt{lean/NAAR} package. Automated axiom auditing in \texttt{Audit.lean} confirms every theorem depends strictly on \texttt{[propext, Classical.choice, Quot.sound]}. Every JAX numerical implementation is tested in double precision (\texttt{float64}) across 22 unit tests (\texttt{pytest}). Those tests check central finite-difference gradient cosine fidelity above 0.999999, exact zero-nested parity with static twins, non-finite input rejection, strict $Q=I$ contraction, adversarial cascade switching, zero future leakage under $+10^6$ suffix corruption, and a deliberately broken sign-flip mutant test that fails loudly.
+
+\section{Experimental Protocol}
+
+Every experiment enforces three strict evaluation controls. First, every neural architecture is evaluated beside an exact zero-nested static twin trained with identical loss, optimizer (multi-start cosine-decayed Adam, 3 starts with start~0 initialized at the static twin), regularization, and standardization. Second, all standardization statistics, stationarity decisions, and probabilistic variance scales use training observations strictly before the forecast split, verified by automated $+10^6$ future-corruption tests. Third, all public source files are hashed with cryptographic 256-bit checksums (SHA-256) into a provenance manifest prior to preprocessing.
+
+\paragraph{Testbed 1: Quarterly macroeconomic panels (3 countries, $K=5$).}
+Public quarterly series for the United States ($T=95$, 2000Q2--2023Q4), Chile ($T=95$, 2000Q2--2023Q4), and Brazil ($T=87$, 2002Q2--2023Q4) track real gross domestic product (GDP) growth, consumption growth, consumer price index (CPI) inflation, unemployment, and the quarterly policy rate, evaluated strictly on public pre-2024 releases (hard-enforcing a 2023Q4 cutoff). Rolling-origin forecasts span 56 origins (2008Q1--2021Q4) over $H=8$ quarters, scored on the four core macro targets against rolling, pandemic-downweighted \citep{lenza2022estimate}, and frozen-2019 Minnesota BVAR(4) models, plus Diebold--Mariano heteroskedasticity-and-autocorrelation-consistent (HAC) tests \citep{diebold1995comparing}.
+
+\paragraph{Testbed 2: Diverse public real-world suite (1,000 Monash series).}
+We downloaded 11 public datasets from the Monash Time Series Forecasting Archive on Zenodo \citep{godahewa2021monash} and sampled 1,000 series deterministically (seed 20261209): M3 competition monthly (124), M4 competition daily (104), electricity hourly (104), traffic hourly (104), weather daily (104), Federal Reserve monthly macro ending in 2019 (FRED-MD, 95), NN5 daily banking cash demand (95), tourism monthly (85), solar 10-minute (75), M3 quarterly (65), and Melbourne pedestrian counts (45). All 75 ten-minute solar series end during nighttime hours with exact zero test targets ($y = 0$), rendering ratio division by AR(1) ($\approx 10^{-17}$) degenerate. Ratio metrics therefore evaluate the 925 active series across five rolling out-of-sample origins ($H=8$, 12 strictly unseen tail points). A single training-only stationarity rule ($\hat{\rho}_1 > 0.96$ or drift ratio $> 2.5$) applies causal first-differencing identically to all 12 models, with predictions integrated back to original units for root mean squared error (RMSE) and mean absolute scaled error (MASE) \citep{hyndman2006another}.
+
+\paragraph{Testbed 3: Long daily financial and cryptocurrency suite (42 FRED series).}
+We retrieved 25 daily and weekly public financial series from Federal Reserve Economic Data (FRED), spanning 1,718 to 14,078 observations (capped at the most recent 6,000 days), and constructed 42 stationary market series without differencing: log implied volatility (CBOE equity VIX, Nasdaq VXN, oil OVX, gold GVZ, and euro EVZ), Treasury yield spreads and the St.~Louis Fed Financial Stress Index (10Y--2Y, 10Y--3M, and STLFSI4), 20-day realized log-volatility, daily log-returns, and strictly causal 250-day bubble excursions $\log P_t - \mathrm{EMA}_{250}(\log P_t)$ using an exponential moving average (EMA) for Bitcoin, Ethereum, Nasdaq, S\&P~500, West Texas Intermediate (WTI) crude oil, Brent oil, natural gas, and major exchange rates. Each series uses a strict 70\% chronological training split and 30\% out-of-sample evaluation across 30 origins ($H=10$ trading days).
+
+\paragraph{Probabilistic calibration protocol.}
+For both Testbeds~2 and~3, we evaluate one-step-ahead out-of-sample Gaussian negative log-likelihood (NLL) and the strictly proper 90\% Winkler interval score \citep{gneiting2007strictly} comparing the subordinated clock variance $\Delta t_t \hat{s}^2$ of Euclidean Clock-Warped AR against the constant variance $\hat{s}_0^2$ of its exact static Hurwitz twin. Both variance scales $\hat{s}^2 = \mathrm{mean}_{\mathrm{train}}(e_t^2 / \Delta t_t)$ and $\hat{s}_0^2 = \mathrm{mean}_{\mathrm{train}}(e_t^2)$ are fitted strictly on the training split, ensuring zero leakage and isolating the pure effect of time-varying $\Delta t_t$. Paired significance uses two-sided Wilcoxon signed-rank tests and 5,000-resample bootstrap 95\% confidence intervals.
+
+\section{Empirical Results}
+
+\subsection{Eliminating real-world blow-ups across 925 Monash and 42 daily series}
+
+Table~\ref{tab:main_results} summarizes all 12 models across the 925 active Monash series and 42 long daily markets. In the Monash corpus, general continuous-time Hurwitz models with a free metric $Q$ achieve strong median accuracy ($-6.67\%$ static and $-5.84\%$ clock-warped versus AR(1)) yet fail catastrophically in the upper tail, producing 16 and 17 blow-ups with 99th-percentile ratios of 21.60$\times$ and 41.05$\times$ AR(1). Enforcing Euclidean dissipation ($Q=I$, Theorem~\ref{thm:euclid}) eliminates every blow-up (0 of 925 for both static and clock-warped), slashing the 99th-percentile ratio from 41.05$\times$ down to 2.17$\times$ while retaining a $-4.98\%$ median RMSE gain over AR(1) and matching classical AR(4) in MASE (1.348 vs 1.341).
+
+In the discrete family, direct-form $\ell_1$-JSR contraction (Theorem~\ref{thm:contraction}a) and static Pole-Cascade (Theorem~\ref{thm:contraction}b with bubble escape off) each produce zero blow-ups across all 925 Monash series and all 42 daily markets. Enabling the budgeted bubble tank inside \texttt{Pole-Cascade AR} allows temporary unit-circle crossings ($|\lambda_1| > 1$ observed on 144 of 925 Monash series, up to 1.024) and yields 5 high-error trajectories out of 925 (0.54\%, 99th percentile 3.36$\times$, zero non-finite values). That contrast directly validates Theorem~\ref{thm:contraction}: whenever step contraction holds strictly at every step, blow-ups drop to exact zero across every tested benchmark.
+
+\input{tables/tab_main_results.tex}
+
+\subsection{Paired nested ablations across domains, horizons, and series lengths}
+
+Table~\ref{tab:nested_and_prob} and Figure~\ref{fig:forest} isolate the pure effect of turning on each neural mechanism relative to its identical static twin.
+
+\input{tables/tab_nested_and_prob.tex}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_1000_series_forest.pdf}
+  \caption{Paired nested neural effects across 925 active Monash series with 95\% bootstrap confidence intervals (negative values favour the active neural model over its identical static twin). (a) Strongest domain gains occur in daily banking cash demand (NN5: $-4.27\%$ for Euclidean clock, 80.0\% win rate), hourly urban traffic ($-4.05\%$, 67.3\% win rate), and daily weather ($-7.81\%$ for Pole-Cascade, 72.1\% win rate). (b) Stratification confirms highly significant gains at $h=1$, on stationary series, and on medium-to-long samples ($T > 300$), alongside expected overfitting on very short ($T < 100$) and differenced random-walk series.}
+  \label{fig:forest}
+\end{figure}
+
+One step ahead ($h=1$) across all 925 active series, both contractive neural mechanisms beat their exact static twins cleanly. Euclidean Clock-Warped AR reduces median RMSE by $-0.60\%$ with a 61.6\% win rate (570 of 925 series, Wilcoxon $p = 7.0 \times 10^{-22}$). Factored Pole-Cascade AR reduces median RMSE by $-1.56\%$ with a 59.9\% win rate (554 of 925 series, $p = 6.4 \times 10^{-9}$). Over the full eight-step horizon ($h=1..8$), overall pooled medians narrow to $-0.07\%$ (clock, 52.5\% wins) and $-0.38\%$ (pole cascade, 53.0\% wins), with a clear structural split across regimes (Figure~\ref{fig:forest}b):
+\begin{itemize}
+  \item \textbf{Sample size.} On short series under 100 observations ($n=101$), neural parameters add variance and trail their static twins. On medium-to-long series ($301 \le T \le 800$, $n=263$), both Euclidean Clock-Warped AR and Pole-Cascade AR beat their static twins consistently.
+  \item \textbf{Stationarity.} On stationary raw series ($n=554$), both neural architectures improve upon their static twins, whereas on causally differenced near-random-walk series ($n=371$), extra flexibility slightly increases variance.
+  \item \textbf{Domain winners.} Euclidean Clock-Warped AR achieves its largest nested gains on daily banking cash withdrawals (\texttt{nn5\_daily}, $n=95$: $-4.27\%$ vs static twin, 80.0\% win rate, $-10.78\%$ vs AR(1)) and San Francisco hourly road traffic (\texttt{traffic\_hourly}, $n=104$: $-4.05\%$ vs static twin, 67.3\% win rate, $-11.10\%$ vs AR(1)). Factored Pole-Cascade AR achieves its strongest nested gain on daily meteorology (\texttt{weather\_daily}, $n=104$: $-7.81\%$ vs static twin, 72.1\% win rate).
+\end{itemize}
+
+\subsection{Daily markets: removing the \texorpdfstring{$\ell_1$}{l1} momentum cost and probabilistic calibration}
+
+Testing on 42 long daily financial and cryptocurrency series exposes two sharp lessons (Figure~\ref{fig:daily_prob}). First, applying the quarterly $\ell_1$ stability limit ($r_1 = 0.94$) to daily series whose true lag-1 persistence sits near 0.99 severely handicaps direct-form pole models ($+19.8\%$ median error vs AR(1)). Raising the pole cap to $r_1 = 0.995$ reduces that penalty to $+3.12\%$, yet $\sum_k |\phi_k| < 0.998$ still forbids positive first-lag momentum paired with a negative second-lag pullback. Switching to the Lean-verified Factored Pole-Cascade (Theorem~\ref{thm:contraction}b) eliminates that momentum penalty with zero blow-ups (0 of 42), beating Direct Pole $\ell_1$-JSR by $-4.51\%$ (69.0\% win rate, $p = 0.0023$), beating its static cascade twin by $-12.36\%$ (85.7\% win rate, $p = 1.1 \times 10^{-7}$), and delivering large gains over AR(1) on Treasury yield spreads (\texttt{T10Y2Y}: $-60.62\%$), crude oil realized volatility ($-21.59\%$), oil bubble excursions ($-11.92\%$), Nasdaq bubble excursions ($-10.48\%$), and Bitcoin bubble excursions ($-7.52\%$). Meanwhile, Euclidean Clock-Warped AR beats classical AR(1) on 71.4\% of daily markets ($-3.19\%$ median) and beats AR(4) on 69.0\% of markets ($-2.15\%$ median), reaching $-62.56\%$ on \texttt{T10Y2Y}, $-19.88\%$ on Bitcoin excursions, and $-17.60\%$ on Ethereum excursions.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig3_daily_and_prob.pdf}
+  \caption{Daily financial performance and out-of-sample probabilistic calibration. (a) Moving from quarterly-capped direct $\ell_1$ contraction ($+19.8\%$) to daily-capped $\ell_1$ ($+3.1\%$) to the Lean-verified Factored Pole-Cascade ($-0.3\%$) removes the momentum penalty without blow-ups, while Euclidean Clock-Warped AR achieves $-3.2\%$ median RMSE vs AR(1). (b) Using the exact same learned clock $\Delta t_t$ to scale predictive variance improves out-of-sample Gaussian NLL and 90\% Winkler interval scores on 78.6\% of daily markets and 67.2\%--70.8\% of Monash series ($p < 10^{-4}$).}
+  \label{fig:daily_prob}
+\end{figure}
+
+Second, the strongest universal advantage of Clock-Warped AR lies in probabilistic uncertainty calibration (Theorem~\ref{thm:ou_nll} and Figure~\ref{fig:daily_prob}b). Without adding any separate volatility network, scaling predictive variance by $\Delta t_t \hat{s}^2$ beats the constant-variance static Hurwitz twin on \textbf{78.6\% of the 42 daily markets} (33 of 42) in both out-of-sample Gaussian NLL (median $-0.0076$ nats, $p = 5.1 \times 10^{-6}$) and 90\% Winkler interval score ($p = 2.2 \times 10^{-5}$), with empirical 90\% coverage at 91.9\% (vs 92.2\% static). On volatile energy and equity shocks, top-10\% crisis-day NLL drops sharply: $-3.562$ nats on natural gas excursions, $-1.689$ nats on natural gas returns, $-1.483$ nats on crude oil returns, $-0.309$ nats on Nasdaq returns, and $-0.298$ nats on the CBOE VIX. Across all \textbf{925 active Monash series}, subordinated clock variance improves out-of-sample Gaussian NLL on \textbf{70.8\% of series} (655 of 925, median $-0.0257$ nats, $p = 2.2 \times 10^{-44}$) and improves 90\% Winkler interval scores on \textbf{67.2\% of series} (622 of 925, median $-2.24\%$, $p = 2.1 \times 10^{-15}$) while keeping empirical coverage tight at 88.5\% (vs 88.7\% static).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig4_mechanisms.pdf}
+  \caption{Live out-of-sample mechanism trajectories. (a) On unseen daily CBOE VIX observations, the learned Euclidean clock $\Delta t_t$ accelerates sharply during volatility surges and slows during calm stretches. (b) On daily Bitcoin 250-day bubble excursions, Pole-Cascade drains its tank $E_t$ to maintain persistence near 0.998 without diverging. (c) Independently across the United States, Chile, and Brazil, the quarterly macroeconomic clock peaks simultaneously in 2020Q2 (1.545$\times$, 1.520$\times$, and 1.470$\times$).}
+  \label{fig:mechanisms}
+\end{figure}
+
+\subsection{Quarterly macroeconomics: resolving the static univariate confound}
+
+On the three quarterly national economies, our v2 univariate Pole-Moving AR beat rolling Minnesota BVAR(4) across every country in post-pandemic checking excluding lockdowns: $0.8623\times$ in the United States, $0.9334\times$ in Chile, and $0.8545\times$ in Brazil. Adding the matched static univariate pole control (Figure~\ref{fig:macro_decomp}) decomposes that advantage cleanly. Non-neural design choices (univariate parsimony, smooth pseudo-Huber loss, multi-step training, and $\ell_1$ contraction) already reach $0.8723\times$ in the United States, $0.9726\times$ in Chile, and $0.8404\times$ in Brazil. On top of that exact static twin, moving poles yield a further nested gain in two of three countries during post-pandemic checking: $-1.20\%$ in the United States (CPI inflation $-2.22\%$, DM $p = 0.009$) and $-4.39\%$ in Chile (unemployment $-17.14\%$, DM $p = 0.007$), while costing $+1.84\%$ in Brazil. Over the full 2008--2023 window excluding lockdowns, moving poles shift error by $-0.24\%$ in the United States, $-1.35\%$ in Chile (unemployment $-8.10\%$, $p = 0.003$), and $+0.62\%$ in Brazil. Meanwhile, the multivariate Clock-Warped VAR learns a synchronized macroeconomic clock peaking in 2020Q2 across all three countries independently (Figure~\ref{fig:mechanisms}c), even though short 60-quarter sample sizes keep its multi-step point accuracy near parity with its static Hurwitz twin ($-1.17\%$ in Chile checking, $+0.03\%$ to $+2.92\%$ elsewhere).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig5_macro_decomposition.pdf}
+  \caption{Quarterly macroeconomic decomposition across the United States, Chile, and Brazil (56 rolling origins, $H=8$). Non-neural design accounts for most of the gain over rolling Minnesota BVAR(4), while moving poles add a further nested improvement during post-pandemic checking in the United States ($-1.2\%$) and Chile ($-4.4\%$, driven by unemployment at $-17.1\%$, $p=0.007$), with a $+1.8\%$ cost in Brazil.}
+  \label{fig:macro_decomp}
+\end{figure}
+
+\subsection{Live mechanism audit: clock alignment and bubble-tank behavior}
+
+Inspecting internal runtime trajectories confirms that both mechanisms operate as designed rather than acting as inert parameters. Strictly out of sample across the 42 daily markets, learned Euclidean clock speed $\Delta t_t$ correlates positively with daily shock magnitude $|y_{t+1} - y_t|$ on 37 of 42 series (88.1\%, median correlation $+0.198$, reaching $+0.619$ on the St.~Louis Fed Financial Stress Index, Figure~\ref{fig:mechanisms}a). For the budgeted bubble tank, behavior splits sharply by data regime. On quarterly macroeconomics (3 countries) and daily financial series (42 series), the optimizer drains the tank down to $0.320$--$0.410$ to lift persistence toward $0.9998$ (Figure~\ref{fig:mechanisms}b) yet never literally crosses $|\lambda_1| > 1.0$. Under ten-day squared-error loss, the crash penalty of overshooting a bursting bubble keeps optimal conditional expectations just below unity. Across the 925 active Monash series, by contrast, \texttt{Pole-Cascade AR} crosses $|\lambda_1| > 1.0$ on 144 series (15.6\%, maximum $1.0240$, minimum tank $0.0084$) and snaps smoothly back into contraction without a single numerical divergence.
+
+\section{Limitations and Discussion}
+
+Four honest scope limits qualify these findings and point to direct extensions. First, multi-step point-forecast gains from neural modulation over exact static twins are modest when averaged across heterogeneous archives ($-0.07\%$ to $-0.38\%$ over $h=1..8$ across 925 Monash series) and turn slightly negative on short series ($T < 100$) or differenced random walks. Neural augmentation pays off specifically when samples are long enough ($T > 300$) and series exhibit recurring state-dependent regimes or heteroskedastic volatility. Second, although the bubble-escape tank works cleanly on synthetic explosive regimes and activates on 144 Monash series, mean-forecasting losses suppress literal unit-circle crossings on daily financial bubbles. Evaluating budgeted escape inside quantile, tail-risk, or turning-point objectives is a natural follow-up. Third, allowing transient bubble escape inside \texttt{Pole-Cascade AR} introduced 5 high-error trajectories out of 925 Monash series (plus one 3.09$\times$ outlier on Nasdaq daily returns), whereas strictly contractive static cascade and Euclidean clock models exhibited exact zero blow-ups across all 967 series. Tightening the escape budget or gating it on multi-step validation loss can close that small residual gap. Fourth, the factored normal-form cascade is verified and benchmarked here in univariate form. Extending Theorem~\ref{thm:contraction}b to coupled multivariate block-triangular cascades is a direct next step for high-dimensional macroeconomic and financial systems.
+
+\section{Conclusion}
+
+Formally verified step-by-step contraction resolves a real empirical gap in neural-augmented autoregression. Textbook frozen-time stability conditions allow severe multi-step forecast blow-ups in both discrete companion models (up to 74.36$\times$ error under pandemic shocks) and continuous Hurwitz models with free metrics (17 blow-ups across 925 public series). Replacing frozen-time bounds with Lean-verified Euclidean dissipation ($Q=I$) and factored normal-form cascade contraction removes every contractive blow-up across 1,045 macroeconomic, financial, and public time series. Under matched static controls, the resulting architectures deliver statistically decisive gains where theory predicts them: one-step point accuracy across 925 diverse series ($p < 10^{-4}$), strong multi-step reductions on regime-rich daily banking and hourly traffic series ($-4.05\%$ to $-4.27\%$), daily market momentum recovery ($-12.36\%$ over static cascades and $-4.51\%$ over direct $\ell_1$ contraction), and out-of-sample probabilistic NLL and 90\% interval calibration gains on 70.8\% of Monash series and 78.6\% of daily financial markets.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\clearpage
+\appendix
+
+\section{Lean~4 Formal Verification Summary}
+
+Table~\ref{tab:lean_map} lists all 20 theorems proved in Lean~4.37.0-rc1 against Mathlib (\texttt{lake build NAAR}: 0 errors, 0 warnings, 0 \texttt{sorry} statements). Automated axiom inspection in \texttt{lean/NAAR/Audit.lean} confirms that every theorem depends only on the standard axioms \texttt{[propext, Classical.choice, Quot.sound]}.
+
+\begin{table}[ht]
+\centering
+\caption{Complete mapping between paper theorems and machine-checked Lean~4 declarations.}
+\label{tab:lean_map}
+\footnotesize
+\begin{tabular}{lll}
+\toprule
+Paper Ref. & Lean~4 Module & Verified Declaration \\
+\midrule
+Theorem~\ref{thm:cw_basic} & \texttt{NAAR.ClockWarped} & \texttt{clockSpeed\_pos\_and\_bounded} \\
+Theorem~\ref{thm:cw_basic} & \texttt{NAAR.ClockWarped} & \texttt{clockSpeed\_zero\_nesting} \\
+Theorem~\ref{thm:cw_basic} & \texttt{NAAR.ClockWarped} & \texttt{generator\_frobNormSq\_lt\_cMax\_sq} \\
+Theorem~\ref{thm:cw_basic} & \texttt{NAAR.ClockWarped} & \texttt{hurwitz\_complex\_eigenvalue\_neg\_re} \\
+Theorem~\ref{thm:ou_nll}   & \texttt{NAAR.ClockWarped} & \texttt{subordinated\_ou\_nll\_unique\_min} \\
+Theorem~\ref{thm:euclid}   & \texttt{NAAR.ClockWarped} & \texttt{euclidean\_hurwitz\_strict\_dissipation} \\
+\midrule
+Theorem~\ref{thm:poles}    & \texttt{NAAR.PoleMoving}  & \texttt{poles\_to\_ar4\_exact\_factorization} \\
+Theorem~\ref{thm:poles}    & \texttt{NAAR.PoleMoving}  & \texttt{ar4\_companion\_poly\_factorization} \\
+Theorem~\ref{thm:poles}    & \texttt{NAAR.PoleMoving}  & \texttt{ar4\_schur\_stable\_when\_poles\_in\_disk} \\
+Theorem~\ref{thm:poles}    & \texttt{NAAR.PoleMoving}  & \texttt{levinson\_durbin\_order2\_schur\_stable} \\
+Theorem~\ref{thm:tank}     & \texttt{NAAR.PoleMoving}  & \texttt{bubble\_tank\_exact\_invariant} \\
+Theorem~\ref{thm:tank}     & \texttt{NAAR.PoleMoving}  & \texttt{bubble\_tank\_adversarial\_geometric\_drain} \\
+Theorem~\ref{thm:tank}     & \texttt{NAAR.PoleMoving}  & \texttt{bubble\_cumulative\_spend\_bounded} \\
+Theorem~\ref{thm:tank}     & \texttt{NAAR.PoleMoving}  & \texttt{bubble\_pole\_upper\_bound} \\
+Theorem~\ref{thm:tank}     & \texttt{NAAR.PoleMoving}  & \texttt{bubble\_pole\_can\_cross\_unit\_circle} \\
+Theorem~\ref{thm:tank}     & \texttt{NAAR.PoleMoving}  & \texttt{bubble\_pole\_guaranteed\_snap\_back} \\
+Theorem~\ref{thm:contraction}a & \texttt{NAAR.PoleMoving} & \texttt{smooth\_l1\_cap\_lt\_c} \\
+Theorem~\ref{thm:contraction}a & \texttt{NAAR.PoleMoving} & \texttt{switched\_var\_l1\_contraction} \\
+Theorem~\ref{thm:contraction}b & \texttt{NAAR.PoleMoving} & \texttt{pole\_cascade\_common\_lyapunov\_contraction} \\
+Theorem~\ref{thm:contraction}b & \texttt{NAAR.PoleMoving} & \texttt{pole\_cascade\_geometric\_decay} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Reproducibility and Experimental Provenance}
+
+All computations ran in double-precision (\texttt{float64}) JAX~0.12.0.1 on NVIDIA H200 graphics processing unit (GPU) and central processing unit (CPU) compute nodes. Complete source code, Lean~4 proofs, and logged benchmark outputs are published at \url{https://github.com/murzua7/neural-augmented-ar}. Raw public files (38 downloads from Zenodo Monash records and keyless FRED comma-separated value files) are logged with SHA-256 checksums in \nolinkurl{results/benchmark_1000/DATA_MANIFEST.tsv}. End-to-end reproduction scripts live in \texttt{scripts/}:
+\begin{itemize}
+  \item \textbf{Public data fetch and hashing:} {\small\texttt{fetch\_benchmark\_series.py}}.
+  \item \textbf{Testbed~1 (macro):} {\small\texttt{run\_country\_benchmark.py}} and {\small\texttt{run\_macro\_uni\_control.py}}.
+  \item \textbf{Testbeds~2--3 (v2 and ablations):} {\small\texttt{run\_1000\_benchmark.py}} and {\small\texttt{run\_euclid\_ablation.py}}.
+  \item \textbf{Testbeds~2--3 (v3 Pole-Cascade and NLL):} {\small\texttt{run\_paper\_v3\_benchmarks.py}}.
+  \item \textbf{Figures, tables, and metrics:} {\small\texttt{build\_paper\_assets.py}} writes \nolinkurl{paper/figures/}, \nolinkurl{paper/tables/}, and \nolinkurl{paper/paper_metrics.json}.
+  \item \textbf{Verification gates:} {\small\texttt{pytest}} (22 double-precision tests) and {\small\texttt{lake build NAAR}} (20 Lean~4 proofs).
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,28 @@
+\begin{table}[t]
+\centering
+\caption{Strictly paired nested ablations (neural mechanism on versus identical static twin off) and out-of-sample probabilistic calibration (subordinated clock variance $\Delta t_t \hat{s}^2$ versus constant variance $\hat{s}^2$). Negative values favour the active neural model.}
+\label{tab:nested_and_prob}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrr}
+\toprule
+Suite & Paired Comparison & Median $\Delta$ & 95\% Boot.\ CI & Win Rate & Wilcoxon $p$ \\
+\midrule
+Monash (925) & Clock ($Q{=}I$) vs Static ($h{=}1$) & -0.60\% & [-0.89\%, -0.41\%] & 61.6\% & $<10^{-4}$ \\
+Monash (925) & Clock ($Q{=}I$) vs Static ($h{=}1..8$) & -0.07\% & [-0.22\%, +0.02\%] & 52.5\% & 0.3929 \\
+Monash (925) & Pole-Cascade vs Static ($h{=}1$) & -1.56\% & [-2.06\%, -1.06\%] & 59.9\% & $<10^{-4}$ \\
+Monash (925) & Pole-Cascade vs Static ($h{=}1..8$) & -0.38\% & [-0.98\%, +0.02\%] & 53.0\% & 0.6073 \\
+Monash (925) & Clock OOS NLL vs Static (nats) & -0.0257 & [-0.0325, -0.0196] & 70.8\% & $<10^{-4}$ \\
+Monash (925) & Clock 90\% Winkler vs Static & -0.2498 & [-0.5954, -0.0523] & 67.2\% & $<10^{-4}$ \\
+\midrule
+Daily (42) & Clock ($Q{=}I$) vs Static ($h{=}1..10$) & +0.13\% & [+0.02\%, +0.33\%] & 33.3\% & 0.0049 \\
+Daily (42) & Pole-Cascade vs Static ($h{=}1..10$) & -12.36\% & [-15.72\%, -7.41\%] & 85.7\% & $<10^{-4}$ \\
+Daily (42) & Pole-Cascade vs Direct $\ell_1$-JSR & -4.51\% & [-7.30\%, -0.32\%] & 69.0\% & 0.0023 \\
+Daily (42) & Clock OOS NLL vs Static (nats) & -0.0076 & [-0.0245, -0.0008] & 78.6\% & $<10^{-4}$ \\
+Daily (42) & Clock Top-10\% Tail NLL (nats) & +0.0011 & [-0.0084, +0.0116] & 40.5\% & 0.5944 \\
+Daily (42) & Clock 90\% Winkler vs Static & -0.0005 & [-0.0018, -0.0000] & 78.6\% & $<10^{-4}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

@@ -1,0 +1,29 @@
+\begin{table}[t]
+\centering
+\caption{Full-corpus comparison across 925 active Monash public series ($H{=}8$, 5 rolling origins) and 42 long daily financial and cryptocurrency series ($H{=}10$, 30 origins). Blow-ups count series with RMSE $>5\times$ the better of AR(1) and persistence.}
+\label{tab:main_results}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrr}
+\toprule
+ & \multicolumn{4}{c}{Monash Public Suite ($N{=}925$)} & \multicolumn{3}{c}{Daily Markets ($N{=}42$)} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-8}
+Model & Blow-ups & Med.\ MASE & Med.\ / AR(1) & 99th / AR(1) & Blow-ups & Med.\ / AR(1) & Win AR(1) \\
+\midrule
+Naive Persistence & 0 & 1.636 & +12.17\% & 2.71$\times$ & 0 & +1.16\% & 40.5\% \\
+AR(1) Ridge & 0 & 1.461 & +0.00\% & 1.00$\times$ & 0 & +0.00\% & 0.0\% \\
+AR(4) Ridge & 0 & 1.341 & -2.98\% & 1.55$\times$ & 0 & -0.15\% & 66.7\% \\
+Hurwitz Static (Free $Q$) & 16 & 1.278 & -6.67\% & 21.60$\times$ & 0 & -3.59\% & 73.8\% \\
+Clock-Warped AR (Free $Q$) & 17 & 1.343 & -5.84\% & 41.05$\times$ & 0 & -3.38\% & 73.8\% \\
+Hurwitz Static ($Q{=}I$, Thm.~3) & 0 & 1.360 & -5.07\% & 1.79$\times$ & 0 & -3.42\% & 73.8\% \\
+Clock-Warped AR ($Q{=}I$, Thm.~3) & 0 & 1.348 & -4.98\% & 2.17$\times$ & 0 & -3.19\% & 71.4\% \\
+Direct Pole Static ($\ell_1$-JSR, Thm.~6a) & 0 & 1.421 & -1.61\% & 1.74$\times$ & 0 & +5.55\% & 14.3\% \\
+Direct Pole-Moving ($\ell_1$-JSR, Thm.~6a) & 0 & 1.395 & -2.16\% & 1.82$\times$ & 0 & +3.12\% & 26.2\% \\
+Direct Frozen-Schur (v1) & 0 & 1.352 & -3.70\% & 1.76$\times$ & 0 & -2.10\% & 61.9\% \\
+Pole-Cascade Static (Thm.~6b) & 0 & 1.432 & -1.75\% & 2.61$\times$ & 0 & +11.80\% & 31.0\% \\
+Pole-Cascade AR (Thm.~6b) & 5 & 1.489 & -1.01\% & 3.36$\times$ & 0 & -0.30\% & 52.4\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

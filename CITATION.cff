@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+title: "Beyond Frozen-Time Stability: Formally Verified Contractive Architectures for Neural-Augmented Autoregression"
+message: "If you use this software, Lean 4 formalization, or manuscript in your research, please cite it as below."
+type: software
+authors:
+  - family-names: Urzua
+    given-names: Matias
+    affiliation: "Department of Computer Science, University of Oxford"
+repository-code: "https://github.com/murzua7/neural-augmented-ar"
+license: MIT
+date-released: "2026-12-09"
+keywords:
+  - time-series forecasting
+  - neural autoregression
+  - joint spectral radius
+  - Hurwitz stability
+  - subordinated stochastic processes
+  - formal verification
+  - Lean 4
+  - JAX
